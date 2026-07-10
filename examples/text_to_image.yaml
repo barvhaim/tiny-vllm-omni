@@ -1,0 +1,4 @@
+stages:
+  - name: image
+    engine: diffusion
+    config: {width: 12, height: 8, steps: 5, step_delay: 0.01}

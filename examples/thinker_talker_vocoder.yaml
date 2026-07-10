@@ -1,0 +1,12 @@
+stages:
+  - name: thinker
+    engine: ar
+    config: {token_delay: 0.01}
+  - name: talker
+    engine: ar
+    replicas: 2
+  - name: vocoder
+    engine: codec
+edges:
+  - [thinker, talker]
+  - [talker, vocoder]
