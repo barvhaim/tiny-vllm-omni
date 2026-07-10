@@ -45,12 +45,22 @@ class Orchestrator:
                 )
 
     async def close(self) -> None:
+        for cancelled in self._request_cancellations.values():
+            cancelled.set()
+        for name, queue in self.queues.items():
+            while not queue.empty():
+                item = queue.get_nowait()
+                self.metrics[name].queued -= 1
+                if not item.future.done():
+                    item.future.cancel()
+                queue.task_done()
         for worker in self._workers:
             worker.cancel()
         for worker in self._workers:
             with contextlib.suppress(asyncio.CancelledError):
                 await worker
         self._workers.clear()
+        self._request_cancellations.clear()
         self._started = False
 
     async def _worker(self, name: str) -> None:
@@ -68,6 +78,8 @@ class Orchestrator:
             started = time.monotonic()
             metric.total_wait_s += started - item.enqueued_at
             metric.active += 1
+            process_task: asyncio.Task[Any] | None = None
+            cancel_task: asyncio.Task[bool] | None = None
             self.events.emit(Event(EventType.STAGE_STARTED, item.request.id, name))
             try:
                 process_task = asyncio.create_task(stage.process(item.payload, item.request))
@@ -76,6 +88,7 @@ class Orchestrator:
                     {process_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED
                 )
                 if cancel_task in done:
+                    metric.cancelled += 1
                     process_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await process_task
@@ -85,8 +98,25 @@ class Orchestrator:
                 cancel_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await cancel_task
-                result = await process_task
+                try:
+                    result = await process_task
+                except asyncio.CancelledError:
+                    metric.failed += 1
+                    error = RuntimeError(f"stage {name!r} cancelled itself")
+                    self.events.emit(
+                        Event(EventType.STAGE_FAILED, item.request.id, name, detail=str(error))
+                    )
+                    if not item.future.done():
+                        item.future.set_exception(error)
+                    continue
             except asyncio.CancelledError:
+                for child in (process_task, cancel_task):
+                    if child is not None and not child.done():
+                        child.cancel()
+                await asyncio.gather(
+                    *(child for child in (process_task, cancel_task) if child is not None),
+                    return_exceptions=True,
+                )
                 if not item.future.done():
                     item.future.cancel()
                 raise
@@ -126,12 +156,16 @@ class Orchestrator:
         if not children:
             return {name: result}
         transferred = [await self.connector.transfer(result) for _ in children]
-        branches = await asyncio.gather(
-            *(
-                self._walk(child, request, payload, cancelled)
-                for child, payload in zip(children, transferred, strict=True)
-            )
-        )
+        child_tasks = [
+            asyncio.create_task(self._walk(child, request, child_payload, cancelled))
+            for child, child_payload in zip(children, transferred, strict=True)
+        ]
+        try:
+            branches = await asyncio.gather(*child_tasks)
+        except BaseException:
+            cancelled.set()
+            await asyncio.gather(*child_tasks, return_exceptions=True)
+            raise
         return {key: value for branch in branches for key, value in branch.items()}
 
     async def run(self, request: Request) -> Output:
@@ -141,20 +175,22 @@ class Orchestrator:
         cancelled = asyncio.Event()
         self._request_cancellations[request.id] = cancelled
         self.events.emit(Event(EventType.REQUEST_STARTED, request.id))
+        root_tasks = [
+            asyncio.create_task(self._walk(root, request, request.payload, cancelled))
+            for root in self.graph.roots
+        ]
         try:
-            branches = await asyncio.gather(
-                *(
-                    self._walk(root, request, request.payload, cancelled)
-                    for root in self.graph.roots
-                )
-            )
+            branches = await asyncio.gather(*root_tasks)
             outputs = {key: value for branch in branches for key, value in branch.items()}
         except asyncio.CancelledError:
             cancelled.set()
+            await asyncio.gather(*root_tasks, return_exceptions=True)
             self.events.emit(Event(EventType.REQUEST_CANCELLED, request.id))
             self._request_cancellations.pop(request.id, None)
             raise
         except Exception as exc:
+            cancelled.set()
+            await asyncio.gather(*root_tasks, return_exceptions=True)
             stage = next(
                 (
                     event.stage

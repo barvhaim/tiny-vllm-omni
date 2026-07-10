@@ -58,15 +58,16 @@ class StageMetrics:
     active: int = 0
     completed: int = 0
     failed: int = 0
+    cancelled: int = 0
     total_wait_s: float = 0.0
     total_service_s: float = 0.0
 
     @property
     def average_wait_s(self) -> float:
-        count = self.completed + self.failed
+        count = self.completed + self.failed + self.cancelled
         return self.total_wait_s / count if count else 0.0
 
     @property
     def average_service_s(self) -> float:
-        count = self.completed + self.failed
+        count = self.completed + self.failed + self.cancelled
         return self.total_service_s / count if count else 0.0

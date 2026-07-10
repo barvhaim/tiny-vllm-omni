@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 
 from .models import Event
@@ -24,4 +25,6 @@ class EventBus:
     def emit(self, event: Event) -> None:
         self.history.append(event)
         for callback in tuple(self._subscribers):
-            callback(event)
+            # Observability must never alter request execution.
+            with contextlib.suppress(Exception):
+                callback(event)

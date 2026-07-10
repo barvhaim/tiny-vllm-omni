@@ -136,3 +136,66 @@ async def test_cancellation_stops_all_running_branches():
 def test_replicas_must_be_positive():
     with pytest.raises(ValueError, match="replicas"):
         Append("bad", replicas=0)
+
+
+@pytest.mark.asyncio
+async def test_failure_cancels_sibling_branch():
+    class Fail(Stage):
+        async def process(self, payload, request):
+            raise ValueError("branch failed")
+
+    graph = Graph(
+        [Fail("fail"), Append("slow", config={"delay": 1})],
+    )
+    runtime = Orchestrator(graph)
+    await runtime.start()
+    result = await runtime.run(Request(payload="x"))
+    assert result.error is not None
+    for _ in range(100):
+        if runtime.metrics["slow"].active == 0:
+            break
+        await asyncio.sleep(0.001)
+    assert runtime.metrics["slow"].active == 0
+    await runtime.close()
+
+
+@pytest.mark.asyncio
+async def test_stage_self_cancellation_does_not_kill_worker():
+    class SelfCancel(Stage):
+        calls = 0
+
+        async def process(self, payload, request):
+            self.calls += 1
+            if self.calls == 1:
+                raise asyncio.CancelledError
+            return payload
+
+    stage = SelfCancel("stage")
+    async with Orchestrator(Graph([stage])) as runtime:
+        first = await runtime.run(Request(payload="first"))
+        second = await runtime.run(Request(payload="second"))
+    assert first.error is not None
+    assert second.outputs == {"stage": "second"}
+
+
+@pytest.mark.asyncio
+async def test_shutdown_resolves_active_and_queued_requests():
+    runtime = Orchestrator(Graph([Append("slow", config={"delay": 1})]))
+    await runtime.start()
+    active = asyncio.create_task(runtime.run(Request(payload="active")))
+    queued = asyncio.create_task(runtime.run(Request(payload="queued")))
+    await asyncio.sleep(0.01)
+    await runtime.close()
+    results = await asyncio.gather(active, queued, return_exceptions=True)
+    assert all(isinstance(result, asyncio.CancelledError) for result in results)
+    assert runtime.metrics["slow"].active == 0
+    assert runtime.metrics["slow"].queued == 0
+
+
+@pytest.mark.asyncio
+async def test_subscriber_failure_is_isolated():
+    runtime = Orchestrator(Graph([Append("a")]))
+    runtime.events.subscribe(lambda event: 1 / 0)
+    async with runtime:
+        result = await runtime.run(Request(payload="x"))
+    assert result.outputs == {"a": "xa"}
