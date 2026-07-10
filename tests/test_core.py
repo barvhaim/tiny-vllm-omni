@@ -76,6 +76,61 @@ async def test_cancellation_emits_event():
             await task
         await asyncio.sleep(0)
         assert runtime.events.history[-1].type is EventType.REQUEST_CANCELLED
+        for _ in range(10):
+            if runtime.metrics["slow"].active == 0:
+                break
+            await asyncio.sleep(0)
+        assert runtime.metrics["slow"].active == 0
+
+
+@pytest.mark.asyncio
+async def test_cancellation_before_dequeue_skips_work():
+    stage = Append("slow", config={"delay": 1})
+    async with Orchestrator(Graph([stage])) as runtime:
+        first = asyncio.create_task(runtime.run(Request(payload="first")))
+        await asyncio.sleep(0.01)
+        queued = asyncio.create_task(runtime.run(Request(payload="queued")))
+        await asyncio.sleep(0.01)
+        queued.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await queued
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        for _ in range(100):
+            if runtime.metrics["slow"].active == 0 and runtime.metrics["slow"].queued == 0:
+                break
+            await asyncio.sleep(0.001)
+        assert runtime.metrics["slow"].active == 0
+        assert runtime.metrics["slow"].queued == 0
+        assert runtime.metrics["slow"].completed == 0
+
+
+@pytest.mark.asyncio
+async def test_cancellation_stops_all_running_branches():
+    graph = Graph(
+        [
+            Append("root"),
+            Append("left", config={"delay": 1}),
+            Append("right", config={"delay": 1}),
+        ],
+        [("root", "left"), ("root", "right")],
+    )
+    async with Orchestrator(graph) as runtime:
+        task = asyncio.create_task(runtime.run(Request(payload="x")))
+        for _ in range(100):
+            if runtime.metrics["left"].active and runtime.metrics["right"].active:
+                break
+            await asyncio.sleep(0.001)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        for _ in range(100):
+            if runtime.metrics["left"].active == runtime.metrics["right"].active == 0:
+                break
+            await asyncio.sleep(0.001)
+        assert runtime.metrics["left"].active == 0
+        assert runtime.metrics["right"].active == 0
 
 
 def test_replicas_must_be_positive():

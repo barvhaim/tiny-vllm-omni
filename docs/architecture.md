@@ -29,7 +29,7 @@ Subclass `Stage` and implement `async process(payload, request)`. Add the type t
 
 ## Cancellation and shutdown
 
-Awaiting request tasks are cancellable. Queued futures are cancelled by asyncio propagation and skipped when dequeued. Running stage code must await periodically to observe cancellation. Context-manager shutdown cancels and joins all workers.
+Awaiting request tasks are cancellable. Each request owns a cancellation event shared by all of its queued and running stage work. Queued work is skipped, while running `Stage.process()` tasks are explicitly cancelled and awaited. Context-manager shutdown cancels and joins all workers. Like all asyncio cancellation, synchronous blocking code cannot be interrupted until it returns control to the event loop.
 
 ## Non-goals
 

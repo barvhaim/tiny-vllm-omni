@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
@@ -30,3 +31,4 @@ class WorkItem:
     payload: Any
     future: Any
     enqueued_at: float
+    cancelled: asyncio.Event
