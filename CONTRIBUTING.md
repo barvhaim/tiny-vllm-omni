@@ -4,17 +4,17 @@ Thanks for improving this educational runtime.
 
 ## Setup
 
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
+uv sync --extra dev
 ```
 
 ## Workflow
 
 1. Add a focused failing test and run it to confirm the failure.
 2. Implement the smallest readable fix.
-3. Run `pytest -q` and `ruff check .`.
+3. Run `uv run pytest -q` and `uv run ruff check .`.
 4. Exercise relevant examples and document user-visible behavior.
 
 Keep dependencies lightweight, code typed, and engines explicitly toy/deterministic. Do not describe this project as official, production-ready, or as implementing real neural inference, CUDA, Metal inference, or PagedAttention.

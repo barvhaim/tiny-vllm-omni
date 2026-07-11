@@ -21,19 +21,19 @@ Each stage owns an `asyncio.Queue` and N independent worker tasks. A validated D
 ## Two-minute quickstart
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-tiny-vllm-omni validate examples/thinker_talker_vocoder.yaml
-tiny-vllm-omni run examples/thinker_talker_vocoder.yaml -p "Explain queues" --max-steps 3 --dashboard
+uv sync --extra dev
+uv run tiny-vllm-omni validate examples/thinker_talker_vocoder.yaml
+uv run tiny-vllm-omni run examples/thinker_talker_vocoder.yaml -p "Explain queues" --max-steps 3 --dashboard
 ```
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first; it manages the Python 3.11+ toolchain and virtual environment for you.
 
 Try toy image diffusion and replica scaling:
 
 ```bash
-tiny-vllm-omni run examples/text_to_image.yaml -p "a tiny cat" --seed 7
-python examples/bottleneck_scaling.py
-pytest -q && ruff check .
+uv run tiny-vllm-omni run examples/text_to_image.yaml -p "a tiny cat" --seed 7
+uv run python examples/bottleneck_scaling.py
+uv run pytest -q && uv run ruff check .
 ```
 
 ## YAML format
