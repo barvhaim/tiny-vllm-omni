@@ -21,7 +21,7 @@ Each stage owns an `asyncio.Queue` and N independent worker tasks. A validated D
 ## Two-minute quickstart
 
 ```bash
-uv sync --extra dev
+uv sync --group dev
 uv run tiny-vllm-omni validate examples/thinker_talker_vocoder.yaml
 uv run tiny-vllm-omni run examples/thinker_talker_vocoder.yaml -p "Explain queues" --max-steps 3 --dashboard
 ```

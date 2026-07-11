@@ -7,7 +7,7 @@ Thanks for improving this educational runtime.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
 
 ```bash
-uv sync --extra dev
+uv sync --group dev
 ```
 
 ## Workflow

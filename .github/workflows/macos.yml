@@ -15,7 +15,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv sync --extra dev
+      - run: uv sync --group dev
       - run: uv run ruff check .
       - run: uv run pytest -q
       - run: uv run tiny-vllm-omni validate examples/thinker_talker_vocoder.yaml
